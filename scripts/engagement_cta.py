@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import tempfile
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -37,9 +38,13 @@ def _request(method, path, data=None, prefer=None):
         headers=headers,
         method=method,
     )
-    with urllib.request.urlopen(request, timeout=120) as response:
-        raw = response.read()
-        return json.loads(raw.decode()) if raw else None
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response:
+            raw = response.read()
+            return json.loads(raw.decode()) if raw else None
+    except urllib.error.HTTPError as e:
+        print(f"Supabase HTTP {e.code} for {SUPABASE_URL + path}: {e.read().decode('utf-8', 'replace')}", flush=True)
+        raise
 
 
 def _download(obj, path):
