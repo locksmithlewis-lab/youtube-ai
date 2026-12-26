@@ -1,7 +1,7 @@
 import json
 import os
 import subprocess
-import urllib.request
+import urllib.request, urllib.error, urllib.parse
 from datetime import datetime, timezone, timedelta
 
 URL = os.environ.get('SUPABASE_URL', '').rstrip('/')
@@ -19,8 +19,12 @@ def req(method, path, data=None, prefer=None):
     headers=dict(H)
     if prefer: headers['Prefer']=prefer
     request=urllib.request.Request(URL+path,data=None if data is None else json.dumps(data).encode(),headers=headers,method=method)
-    with urllib.request.urlopen(request,timeout=60) as response:
-        raw=response.read();return json.loads(raw.decode()) if raw else []
+    try:
+        with urllib.request.urlopen(request,timeout=60) as response:
+            raw=response.read();return json.loads(raw.decode()) if raw else []
+    except urllib.error.HTTPError as e:
+        print(f"Supabase HTTP {e.code} for {URL+path}: {e.read().decode('utf-8','replace')}",flush=True)
+        raise
 def parse_time(value):
     if not value:return None
     try:return datetime.fromisoformat(str(value).replace('Z','+00:00'))
@@ -36,7 +40,7 @@ def enqueue(user_id,project_id,engine='motion-first-v13-watchdog-recovery'):
 
 def recover_stuck_generating(now):
     cutoff=(now-timedelta(hours=STUCK_HOURS)).isoformat()
-    rows=req('GET',f'/rest/v1/video_projects?status=eq.generating&updated_at=lt.{cutoff}&select=id,user_id,title,updated_at,failure_reason,qc_attempts&order=updated_at.asc&limit={MAX_STUCK_REQUEUES}') or []
+    rows=req('GET',f'/rest/v1/video_projects?status=eq.generating&updated_at=lt.{urllib.parse.quote(cutoff,safe="")}&select=id,user_id,title,updated_at,failure_reason,qc_attempts&order=updated_at.asc&limit={MAX_STUCK_REQUEUES}') or []
     recovered=[];held=[]
     for p in rows:
         jobs=req('GET',f"/rest/v1/render_jobs?project_id=eq.{p['id']}&status=in.(queued,processing,running)&select=id,status&limit=1") or []
